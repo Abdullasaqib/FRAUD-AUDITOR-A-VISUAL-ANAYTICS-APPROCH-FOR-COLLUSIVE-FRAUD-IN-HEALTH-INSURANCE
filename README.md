@@ -1,95 +1,60 @@
-# A HYBRID MODELLING APPROACH FOR DETECTING MONEY LAUNDERING IN BANKING SECTORS
+# FRAUD AUDITOR: VISUAL ANALYTICS FOR COLLUSIVE FRAUD IN HEALTH INSURANCE
 
 ## Overview
-This project is an advanced **AI-powered Money Laundering Detection System** designed for the banking sector. It employs a **Hybrid Modelling Approach** that dynamically adapts to different datasets, combining:
-1.  **Dynamic Supervised Learning (XGBoost)**: Automatically trains a custom model on uploaded datasets when labeled data (e.g., `isFraud`) is present.
-2.  **Unsupervised Anomaly Detection (Isolation Forest)**: Acts as a fallback for unlabeled or unknown datasets to identify statistical outliers.
-3.  **Feature Engineering & Tuning**: Automatically engineers financial features (like Balance Errors) and tunes hyperparameters (`RandomizedSearchCV`) on the fly for maximum accuracy.
+**Fraud Auditor** is a Visual Analytics system designed to detect **Collusive Fraud** in the health insurance sector. Unlike traditional systems that look at individual claims, Fraud Auditor uses **Graph Theory (Network Analytics)** to identify suspicious connections between Healthcare Providers (Doctors) and Patients.
+
+It detects "Collusion Rings" (Cliques) where a group of patients and providers work together to maximize claim payouts. This system currently demonstrates these capabilities using a sophisticated **Synthetic Data Generator** that embeds specific, complex fraud patterns into a dataset of honest claims.
 
 ## Key Features
--   **Dynamic Model Training**: The system analyzes the columns of *any* uploaded CSV. If it detects a target column (e.g., `isFraud`, `Class`), it learns from that specific file in real-time.
--   **Auto-Balancing**: Handles class imbalance (fraud is rare) by dynamically calculating `scale_pos_weight`, ensuring the model doesn't just predict "Legal" for everything.
--   **Smart Filtering**: Filters out low-confidence predictions to prevent false alarms on small transactions.
--   **Interactive Dashboard**: A modern, glassmorphism-inspired UI with drag-and-drop upload, real-time stats, and paginated results.
--   **Fast & Scalable**: Uses data sampling for hyperparameter tuning to ensure large datasets (millions of rows) are processed in seconds.
+-   **Graph-Based Detection**: Models claims as a network graph (Nodes = Doctors/Patients, Edges = Claims).
+-   **Community Detection Algorithm**: Automatically identifies dense subgraphs ("Cliques") indicative of collusion.
+-   **Visual Analytics Dashboard**: Interactive Network Graph using **Vis.js** to visualize connections and zoom into suspicious communities.
+-   **Advanced Synthetic Data**: Generates realistic "Honest" traffic (the haystack) and embeds 4 distinct "Fraud Rings" (the needles):
+    1.  **"Kickback Surgeons"**: High-cost knee surgeries with a small, dense group of patients.
+    2.  **"Phantom Billing"**: Massive volume of low-cost visits by a single provider.
+    3.  **"Ambulance Chasers"**: Circular flow (Patient -> Ambulance -> Surgeon) for maximizing per-incident billing.
+    4.  **"Therapy Mill"**: High connectivity, recurring small charges for therapy sessions.
+-   **Simple & Fast**: Built with FastAPI and NetworkX for lightweight, efficient analysis.
 
 ## Architecture
-
-### Backend (`app.py`)
--   **Framework**: FastAPI (High performance, async).
+-   **Backend**: Python (FastAPI + NetworkX).
+-   **Frontend**: HTML5 + Vis.js (Network Visualization).
 -   **Logic**:
-    -   **Step 1**: Parse CSV and identify columns.
-    -   **Step 2**: If labeled, trigger **Dynamic XGBoost**.
-    -   **Step 3**: Engineer features (`errorBalanceOrig`, `errorBalanceDest`).
-    -   **Step 4**: Tune hyperparameters using a sample of the data.
-    -   **Step 5**: Train full model and predict suspicious transactions.
-    -   **Fallback**: If unlabeled, use **Isolation Forest** to find anomalies.
+    1.  **Generate Data**: Create a dataframe with 3500+ claims, mixing honest transactions with specific fraud signatures.
+    2.  **Build Graph**: Construct a weighted network based on patient-provider interactions and costs.
+    3.  **Detect Communities**: Identify isolated components and calculate density/risk scores.
+    4.  **Visualize**: Render the high-risk communities for manual auditing.
 
-### Frontend
--   **Tech Stack**: HTML5, Vanilla CSS3, Vanilla JavaScript.
--   **Features**:
-    -   Client-side Pagination (50 rows/page).
-    -   Real-time status updates ("Tuning Model...", "Analyzing...").
-    -   Responsive Design.
+## Installation & Usage
 
-## Installation & Setup
+### 1. Install Dependencies
+```bash
+pip install -r requirements.txt
+```
 
-### Prerequisites
--   Python 3.8+
--   Git
+### 2. Run the Application
+```bash
+uvicorn app:app --reload
+```
+The server will start at `http://127.0.0.1:8000`.
 
-### Steps
-1.  **Clone the Repository**:
-    ```bash
-    git clone https://github.com/Abdullasaqib/A-HYBRID-MODELLING-APPROACH-FOR-DETECTING-MONEY-LAUNDERING-IN-BANKING-SECTORS.git
-    cd A-HYBRID-MODELLING-APPROACH-FOR-DETECTING-MONEY-LAUNDERING-IN-BANKING-SECTORS
-    ```
-
-2.  **Create a Virtual Environment** (Optional but recommended):
-    ```bash
-    python -m venv venv
-    # Windows
-    .\venv\Scripts\activate
-    # Mac/Linux
-    source venv/bin/activate
-    ```
-
-3.  **Install Dependencies**:
-    ```bash
-    pip install -r requirements.txt
-    ```
-
-4.  **Run the Application**:
-    ```bash
-    uvicorn app:app --reload
-    ```
-    The server will start at `http://127.0.0.1:8000`.
-
-## Usage
-1.  Open your browser to `http://127.0.0.1:8000`.
-2.  **Upload a Transaction CSV**:
-    -   The system accepts standard banking logs (e.g., PaySim format).
-    -   Columns like `amount`, `oldBalanceOrig`, `newBalanceOrig`, `isFraud` are automatically detected.
-3.  **Wait for Analysis**:
-    -   The system will automatically tune its internal AI model to your specific file.
-4.  **View Results**:
-    -   Suspicious transactions are listed in the table.
-    -   Use the **Next/Previous** buttons to navigate through flagged cases.
+### 3. Detect Fraud
+1.  Open `http://127.0.0.1:8000` in your browser.
+2.  Click **"Load Dataset"**:
+    -   This triggers the synthetic data generator.
+    -   A preview of the raw claims data will appear.
+3.  Click **"Audit Network"**:
+    -   The system analyzes the 3500+ claims.
+    -   It identifies the 4 hidden fraud rings.
+    -   The graph visualization highlights the rings (e.g., Ring 1: Kickback Surgeons).
+    -   Click on nodes to see detailed stats (Total Billed, Role, etc.).
 
 ## Project Structure
 ```
-MoneyLaunderingDetection/
-├── app.py                 # Main FastAPI Backend & Dynamic AI Logic
-├── requirements.txt       # Python Dependencies
+FraudAuditor/
+├── app.py                 # Backend Logic (Data Generation & Graph Visualizer)
+├── requirements.txt       # Dependencies (fastapi, networkx, pandas)
 ├── static/
-│   ├── style.css          # UI Styling
-│   └── script.js          # Frontend Logic (Pagination, API calls)
-├── templates/
-│   └── index.html         # Main Dashboard HTML
-├── training/
-│   └── train_model.py     # Offline training script (optional)
-└── models/                # Storage for serialized models
+│   ├── index.html         # Frontend Dashboard (Vis.js logic)
+└── README.md              # Documentation
 ```
-
-## Contributors
--   **Abdulla Saqib** - *Lead Developer*

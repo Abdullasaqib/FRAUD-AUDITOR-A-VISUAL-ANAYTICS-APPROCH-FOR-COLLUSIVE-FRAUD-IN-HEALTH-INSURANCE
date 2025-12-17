@@ -1,10 +1,6 @@
 fastapi
 uvicorn
 pandas
-numpy
-scikit-learn
-xgboost
+networkx
 python-multipart
-joblib
-requests
-jinja2
+# visualization is frontend (vis.js), backend just sends JSON graph data

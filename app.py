@@ -1,23 +1,19 @@
 import uvicorn
-from fastapi import FastAPI, File, UploadFile, Request, HTTPException
-from fastapi.responses import HTMLResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
+from fastapi import FastAPI, HTTPException, Body
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse, JSONResponse
 import pandas as pd
-import numpy as np
-import joblib
-import io
+import networkx as nx
 import os
-import shutil
-from sklearn.ensemble import IsolationForest
-from sklearn.preprocessing import LabelEncoder
-from sklearn.model_selection import RandomizedSearchCV, train_test_split
-from xgboost import XGBClassifier
+import io
+import random
+from typing import List, Dict, Any
+from datetime import datetime, timedelta
 
-app = FastAPI(title="Money Laundering Detection System")
+app = FastAPI(title="Fraud Auditor - Health Insurance Collusion Detection")
 
-# CORS
+# Middleware
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -26,285 +22,285 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Mount Static
+# Static Files
 os.makedirs("static", exist_ok=True)
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
-# Templates
-os.makedirs("templates", exist_ok=True)
-templates = Jinja2Templates(directory="templates")
+# InMemory Storage for the loaded dataset
+CURRENT_DATASET = None
 
-# Global Models
-model = None
-type_encoder = None
+@app.get("/")
+async def read_index():
+    return FileResponse("static/index.html")
 
-@app.on_event("startup")
-async def load_models():
-    global model, type_encoder
-    try:
-        model_path = "models/xgboost_model.pkl"
-        encoder_path = "models/type_encoder.pkl"
+def generate_detailed_synthetic_data(num_claims=3500):
+    """Generates rich synthetic claims data with embedded, disjoint collusion patterns."""
+    
+    data = []
+    
+    # -------------------------------------------------------------
+    # 1. POOL SEPARATION (Crucial for Distinct Rings)
+    # -------------------------------------------------------------
+    # Total: 60 Docs, 600 Patients
+    
+    # Pool A: Honest (50 Docs, 500 Patients)
+    honest_docs = [f"Dr. {i}" for i in range(1, 51)]
+    honest_patients = [f"Patient_{i}" for i in range(1, 501)]
+    
+    # Pool B: Corrupt (10 Docs, 100 Patients) - Completely separate IDs
+    corrupt_docs = [f"Dr. {i}" for i in range(51, 61)]
+    corrupt_patients = [f"Patient_{i}" for i in range(501, 601)]
+    
+    # Resources
+    procedures = {
+        "99213": {"desc": "Office Visit", "cost": 150},
+        "99214": {"desc": "Detailed Visit", "cost": 250},
+        "71045": {"desc": "J Chest X-Ray", "cost": 100},
+        "85025": {"desc": "Complete Blood Count", "cost": 60},
+        "72148": {"desc": "MRI Lumbar Spine", "cost": 1200}, 
+        "29881": {"desc": "Knee Arthroscopy", "cost": 5000},
+        "A0427": {"desc": "Ambulance Life Support", "cost": 600},
+        "J3010": {"desc": "Fentanyl Injection", "cost": 40},
+        "97110": {"desc": "Therapeutic Exercise", "cost": 130}
+    }
+    cpt_codes = list(procedures.keys())
+    
+    diagnoses = [
+        "J00 (Common Cold)", "I10 (Hypertension)", "E11 (Type 2 Diabetes)", 
+        "M54.5 (Low Back Pain)", "S83.2 (Meniscus Tear)", "F11.20 (Opioid Dependence)"
+    ]
+    
+    base_date = datetime(2023, 1, 1)
+
+    # -------------------------------------------------------------
+    # 2. HONEST TRAFFIC (The "Haystack")
+    # -------------------------------------------------------------
+    # Random noise between Honest Docs and Honest Patients
+    for _ in range(num_claims):
+        cpt = random.choice(cpt_codes)
+        proc = procedures[cpt]
+        svc_date = base_date + timedelta(days=random.randint(0, 365))
         
-        if os.path.exists(model_path):
-            model = joblib.load(model_path)
-            print("Model loaded successfully.")
-        else:
-            print("Warning: Model file not found. Ensure training is complete.")
-            
-        if os.path.exists(encoder_path):
-            type_encoder = joblib.load(encoder_path)
-            print("Encoder loaded successfully.")
-    except Exception as e:
-        print(f"Error loading models: {e}")
-
-@app.get("/", response_class=HTMLResponse)
-async def home(request: Request):
-    return templates.TemplateResponse("index.html", {"request": request})
-
-@app.post("/analyze_file")
-async def analyze_file(file: UploadFile = File(...)):
-    """
-    Advanced Dynamic Analysis Endpoint.
-    1. Parses CSV and identifying columns.
-    2. FEATURE ENGINEERING: Creates new features like balance errors if possible.
-    3. HYPERPARAMETER TUNING: Optimizes XGBoost on-the-fly.
-    4. TRAINS & PREDICTS to find money laundering cases.
-    """
-    if not file.filename.endswith('.csv'):
-        raise HTTPException(status_code=400, detail="Invalid file type. Please upload a CSV.")
-
-    df = None
-    try:
-        contents = await file.read()
-        try:
-            df = pd.read_csv(io.StringIO(contents.decode('utf-8')))
-        except UnicodeDecodeError:
-             df = pd.read_csv(io.StringIO(contents.decode('latin-1')))
+        data.append({
+            "ServiceDate": svc_date.strftime("%Y-%m-%d"),
+            "Provider": random.choice(honest_docs),
+            "Patient": random.choice(honest_patients),
+            "ProcedureCode": cpt,
+            "Description": proc["desc"],
+            "Diagnosis": random.choice(diagnoses),
+            "Cost": proc["cost"] + random.randint(-15, 15)
+        })
         
-        # Robustness: Strip whitespace from column names
-        df.columns = df.columns.str.strip()
+    # -------------------------------------------------------------
+    # 3. FRAUD RINGS (The "Needles")
+    # -------------------------------------------------------------
+    # We create multiple rings using the Corrupt Pools.
+    # Since they use IDs NOT in the Honest Pool, they appear as isolated islands.
+    
+    # RING 1: The "Kickback Surgeons" (2 Docs sharing 10 Patients)
+    # High Cost, High Density
+    r1_docs = random.sample(corrupt_docs, 2)
+    r1_pats = random.sample(corrupt_patients, 10)
+    for _ in range(120):
+        data.append({
+            "ServiceDate": (base_date + timedelta(days=random.randint(0, 365))).strftime("%Y-%m-%d"),
+            "Provider": random.choice(r1_docs),
+            "Patient": random.choice(r1_pats),
+            "ProcedureCode": "29881", # Knee Surgery
+            "Description": "Knee Arthroscopy",
+            "Diagnosis": "S83.2 (Meniscus Tear)",
+            "Cost": 5000
+        })
         
-        results = []
-        mode_name = "Dynamic Supervised AI (XGBoost + Tuning)"
-        
-        # --- 1. COLUMN IDENTIFICATION ---
-        # Find Target Column (Case insensitive)
-        target_col = None
-        possible_targets = ['isFraud', 'isfraud', 'is_fraud', 'fraud', 'class', 'target', 'label']
-        for col in df.columns:
-            if col.lower() in possible_targets:
-                target_col = col
-                break
-        
-        # Use Dynamic Supervised if Target Found, else fallback to Unsupervised
-        if target_col:
-            print(f"Target Column Detected: {target_col}. Initiating Dynamic Training.")
-            
-            # --- 2. PREPROCESSING & FEATURE ENGINEERING ---
-            X = df.drop(columns=[target_col])
-            y = df[target_col]
-            
-            # Identify Key Columns for Engineering (Loose matching)
-            col_map = {c.lower(): c for c in X.columns}
-            
-            # Feature Internal Engineering: Error Balance
-            # newbalanceOrig + amount - oldbalanceOrg = 0 (ideally) -> diff is error
-            # We need standard names mapped from current
-            
-            def get_col(candidates):
-                for c in candidates:
-                    if c in col_map: return col_map[c]
-                return None
-
-            amt_col = get_col(['amount', 'amnt', 'trans_amount'])
-            old_bal_orig = get_col(['oldbalanceorg', 'oldbalanceorig', 'old_balance_orig'])
-            new_bal_orig = get_col(['newbalanceorig', 'new_balance_orig'])
-            
-            old_bal_dest = get_col(['oldbalancedest', 'old_balance_dest'])
-            new_bal_dest = get_col(['newbalancedest', 'new_balance_dest'])
-            
-            # Engineer features if components exist
-            if amt_col and old_bal_orig and new_bal_orig:
-                print("Engineering Feature: errorBalanceOrig")
-                X['errorBalanceOrig'] = X[new_bal_orig] + X[amt_col] - X[old_bal_orig]
-                
-            if amt_col and old_bal_dest and new_bal_dest:
-                print("Engineering Feature: errorBalanceDest")
-                X['errorBalanceDest'] = X[old_bal_dest] + X[amt_col] - X[new_bal_dest]
-            
-            # Encode Categoricals
-            for col in X.select_dtypes(include='object').columns:
-                try:
-                    le = LabelEncoder()
-                    X[col] = le.fit_transform(X[col].astype(str))
-                except Exception as e:
-                    print(f"Encoding failed for {col}, dropping. {e}")
-                    X.drop(columns=[col], inplace=True)
-            
-            # Ensure all numeric
-            X = X.select_dtypes(include=[np.number])
-            X.fillna(0, inplace=True)
-            
-            # --- 3. HYPERPARAMETER TUNING ---
-            print("Starting Hyperparameter Tuning (RandomizedSearchCV)...")
-            
-            # Check for imbalance
-            n_pos = y.sum()
-            n_neg = len(y) - n_pos
-            scale_pos_weight = n_neg / n_pos if n_pos > 0 else 1.0
-            print(f"Class Imbalance Ratio (scale_pos_weight): {scale_pos_weight:.2f}")
-
-            params = {
-                'n_estimators': [50, 100, 200],
-                'max_depth': [3, 5, 7],
-                'learning_rate': [0.01, 0.1, 0.2],
-                'subsample': [0.8, 1.0],
-                'colsample_bytree': [0.8, 1.0],
-                'scale_pos_weight': [scale_pos_weight] # Use calibrated weight
-            }
-            
-            xgb_clf = XGBClassifier(eval_metric='logloss')
-            
-            # Use small CV and n_iter for speed in a web request context
-            search = RandomizedSearchCV(
-                xgb_clf, 
-                param_distributions=params, 
-                n_iter=5, # Keep low for response time
-                scoring='f1', 
-                cv=2, 
-                verbose=1, 
-                n_jobs=-1,
-                random_state=42
-            )
-            
-            # OPTIMIZATION: Sample for Tuning if data is large
-            if len(X) > 10000:
-                print(f"Sampling 10,000 rows for Hyperparameter Tuning (Full size: {len(X)})...")
-                X_tune, _, y_tune, _ = train_test_split(X, y, train_size=10000, random_state=42, stratify=y)
-                search.fit(X_tune, y_tune)
-            else:
-                search.fit(X, y)
-                
-            best_model = search.best_estimator_
-            print(f"Best Params: {search.best_params_}")
-            
-            # --- 4. PREDICTION & REPORTING ---
-            # We predict on the SAME dataset to show what was found
-            probs = best_model.predict_proba(X)[:, 1]
-            preds = best_model.predict(X)
-            
-            for idx, is_fraud in enumerate(preds):
-                # Filter low confidence false alarms
-                confidence = float(probs[idx])
-                if is_fraud == 1 and confidence > 0.5: # Flagged by our new model with sufficient confidence
-                    row = df.iloc[idx]
-                    record = row.to_dict()
-                    record.update({
-                        "transactionId": record.get('transactionId', f"TXN-{idx}"),
-                        "confidence": confidence,
-                        "status": "Suspicious (Dynamic Analysis)",
-                        "method": mode_name
-                    })
-                    results.append(record)
-
-        else:
-            # --- FALLBACK: UNSUPERVISED (Isolation Forest) ---
-            print("No Target Label found. Switching to Universal Anomaly Detection.")
-            mode_name = "Universal Anomaly Detection (No Label Found)"
-            
-            numeric_df = df.select_dtypes(include=[np.number])
-            if numeric_df.empty:
-                for col in df.columns:
-                     df[col] = pd.to_numeric(df[col], errors='coerce')
-                numeric_df = df.select_dtypes(include=[np.number])
-            
-            if numeric_df.empty:
-                 return JSONResponse(content={
-                    "total_transactions": len(df),
-                    "flagged_count": 0,
-                    "flagged_transactions": [],
-                    "mode": "Failed - No Numeric Data"
-                 })
-            
-            numeric_df.fillna(0, inplace=True)
-            
-            # Sample for fit
-            MAX_SAMPLES = 25000
-            if len(numeric_df) > MAX_SAMPLES:
-                 train_subset = numeric_df.sample(n=MAX_SAMPLES, random_state=42)
-            else:
-                 train_subset = numeric_df
-
-            iso_forest = IsolationForest(contamination=0.01, random_state=42, n_jobs=-1) 
-            iso_forest.fit(train_subset)
-            
-            scores = iso_forest.decision_function(numeric_df)
-            preds = iso_forest.predict(numeric_df)
-            
-            outlier_indices = np.where(preds == -1)[0]
-            
-            for idx in outlier_indices:
-                row = df.iloc[idx]
-                record = row.to_dict()
-                anomaly_score = abs(scores[idx]) 
-                conf = min(0.5 + (anomaly_score * 2), 0.99)
-                
-                record.update({
-                    "transactionId": record.get('transactionId', f"TXN-{idx}"),
-                    "confidence": float(conf),
-                    "status": "Statistical Anomaly",
-                    "method": mode_name
-                })
-                results.append(record)
-
-        # --- POST PROCESSING & SANITIZATION ---
-        final_results = []
-        for record in results:
-            # Ensure safe JSON
-            clean = {}
-            for k,v in record.items():
-                if isinstance(v, (float, np.float32, np.float64)):
-                    if np.isnan(v) or np.isinf(v):
-                        clean[k] = 0.0
-                    else:
-                        clean[k] = float(v)
-                elif isinstance(v, (np.int32, np.int64)):
-                     clean[k] = int(v)
-                else:
-                    clean[k] = v
-                    
-            # Ensure display fields
-            if 'nameOrig' not in clean: clean['nameOrig'] = 'N/A'
-            if 'nameDest' not in clean: clean['nameDest'] = 'N/A'
-            if 'Location' not in clean: clean['Location'] = 'N/A'
-            
-            # Find an Amount field
-            if 'amount' not in clean:
-                # Case insensitive search
-                keys = [k for k in clean.keys() if 'amount' in k.lower()]
-                if keys:
-                    clean['amount'] = clean[keys[0]]
-                else:
-                    clean['amount'] = 0.0
-            
-            final_results.append(clean)
-            
-        # Sort by confidence desc
-        final_results.sort(key=lambda x: x.get('confidence', 0), reverse=True)
-
-        return JSONResponse(content={
-            "total_transactions": len(df),
-            "flagged_count": len(final_results),
-            "flagged_transactions": final_results,
-            "mode": mode_name
+    # RING 2: The "Phantom Billing" Ring (1 Doc, 20 Patients, MANY small claims)
+    # Low Individual Cost, Massive Volume
+    rem_docs = [d for d in corrupt_docs if d not in r1_docs]
+    rem_pats = [p for p in corrupt_patients if p not in r1_pats]
+    
+    r2_doc = random.sample(rem_docs, 1) # Just 1 doc
+    r2_pats = random.sample(rem_pats, 20)
+    for _ in range(300): # Huge volume
+        data.append({
+            "ServiceDate": (base_date + timedelta(days=random.randint(0, 365))).strftime("%Y-%m-%d"),
+            "Provider": r2_doc[0],
+            "Patient": random.choice(r2_pats),
+            "ProcedureCode": "99214", 
+            "Description": "Detailed Visit",
+            "Diagnosis": "I10 (Hypertension)",
+            "Cost": 250
         })
 
+    # RING 3: "Ambulance Chasers" (1 Doc, 1 Ambulance Co, 8 Patients)
+    # Circular flow: Patient -> Ambulance -> Doc
+    rem_docs = [d for d in rem_docs if d not in r2_doc]
+    rem_pats = [p for p in rem_pats if p not in r2_pats]
+    
+    if len(rem_docs) >= 2:
+        r3_docs = random.sample(rem_docs, 2) 
+        r3_pats = random.sample(rem_pats, 8)
+        
+        for _ in range(80):
+            pat = random.choice(r3_pats)
+            # Ambulance Ride
+            data.append({
+                "ServiceDate": "2023-05-20", 
+                "Provider": r3_docs[0], # The Ambulance Co
+                "Patient": pat,
+                "ProcedureCode": "A0427", "Description": "Ambulance Life Support", "Diagnosis": "S83.2 (Meniscus Tear)", "Cost": 600
+            })
+            # Surgery next day
+            data.append({
+                "ServiceDate": "2023-05-21", 
+                "Provider": r3_docs[1], # The Surgeon
+                "Patient": pat,
+                "ProcedureCode": "29881", "Description": "Knee Arthroscopy", "Diagnosis": "S83.2 (Meniscus Tear)", "Cost": 5000
+            })
+            
+    # RING 4: "Therapy Mill" (2 Docs, 30 Patients, Recurring small charges)
+    # Very high connectivity
+    rem_docs = [d for d in rem_docs if d not in r3_docs] # Refresh pool ref
+    rem_pats = [p for p in rem_pats if p not in r3_pats] # Refresh pool ref
+    
+    if len(rem_docs) >= 2:
+        r4_docs = random.sample(rem_docs, min(2, len(rem_docs)))
+        r4_pats = random.sample(rem_pats, min(15, len(rem_pats)))
+        
+        for _ in range(200):
+            data.append({
+                "ServiceDate": (base_date + timedelta(days=random.randint(0, 365))).strftime("%Y-%m-%d"),
+                "Provider": random.choice(r4_docs),
+                "Patient": random.choice(r4_pats),
+                "ProcedureCode": "97110", 
+                "Description": "Therapeutic Exercise",
+                "Diagnosis": "M54.5 (Low Back Pain)",
+                "Cost": 130
+            })
+
+    return pd.DataFrame(data)
+
+@app.get("/load_data")
+async def load_data():
+    """Generates and loads the dataset into memory."""
+    global CURRENT_DATASET
+    df = generate_detailed_synthetic_data()
+    CURRENT_DATASET = df
+    
+    # Return preview (first 20 rows) and stats
+    preview = df.head(20).to_dict(orient="records")
+    return {
+        "message": "Dataset Loaded Successfully",
+        "total_records": len(df),
+        "total_providers": df['Provider'].nunique(),
+        "total_patients": df['Patient'].nunique(),
+        "preview": preview
+    }
+
+@app.post("/audit_network")
+async def audit_network():
+    """Analyzes the loaded dataset for collusion."""
+    global CURRENT_DATASET
+    if CURRENT_DATASET is None:
+        raise HTTPException(status_code=400, detail="No data loaded. Please load dataset first.")
+        
+    df = CURRENT_DATASET
+    
+    try:
+        # Build Graph
+        G = nx.Graph()
+        
+        # Nodes & Edges
+        # Calculate individual stats for tooltips
+        prov_stats = df.groupby('Provider')['Cost'].sum().to_dict()
+        pat_stats = df.groupby('Patient')['Cost'].sum().to_dict()
+        
+        # Group by Provider-Patient to count interactions
+        interactions = df.groupby(['Provider', 'Patient']).size().reset_index(name='count')
+        
+        # Add Nodes with Metadata
+        for p in df['Provider'].unique(): 
+            G.add_node(str(p), type="Provider", color="#FF5733", value=prov_stats.get(p, 0)) 
+        for p in df['Patient'].unique(): 
+            G.add_node(str(p), type="Patient", color="#33FF57", value=pat_stats.get(p, 0))
+            
+        # Add Edges
+        for _, row in interactions.iterrows():
+            G.add_edge(str(row['Provider']), str(row['Patient']), weight=int(row['count']))
+            
+        # --- DETECTION ---
+        components = list(nx.connected_components(G))
+        flagged_communities = []
+        
+        for comp in components:
+            if len(comp) > 3:
+                subgraph = G.subgraph(comp)
+                density = nx.density(subgraph)
+                
+                # Dynamic Thresholds
+                if density > 0.08: # Slightly relaxed threshold for larger graph
+                    
+                    # Calculate Risk Score based on Cost & Density
+                    total_risk_value = 0
+                    members = list(comp)
+                    for m in members:
+                        total_risk_value += prov_stats.get(m, 0) + pat_stats.get(m, 0)
+                    
+                    risk_score = min(100, int(density * 100) + (total_risk_value // 10000))
+                    
+                    flagged_communities.append({
+                        "id": f"Ring_{len(flagged_communities)+1}",
+                        "nodes": members,
+                        "density": round(density, 2),
+                        "risk_score": risk_score,
+                        "total_value": total_risk_value,
+                        "reason": "High Density & Volume"
+                    })
+
+        # Visualization Data (Top Risk Rings + Context)
+        vis_nodes = []
+        vis_edges = []
+        added_nodes = set()
+        
+        # Helper to add node
+        def add_vis_node(n):
+            if n in added_nodes: return
+            ntype = G.nodes[n]['type']
+            lbl = str(n)
+            # Detailed Tooltip
+            if ntype == 'Provider':
+                title = f"<b>{lbl}</b><br>Role: Provider<br>Total Billed: ${prov_stats.get(n,0):,}"
+            else:
+                title = f"<b>{lbl}</b><br>Role: Patient<br>Total Claims: ${pat_stats.get(n,0):,}"
+                
+            vis_nodes.append({
+                "id": n, 
+                "group": ntype, 
+                "label": lbl, 
+                "title": title,
+                "value": G.nodes[n].get('value', 1)  # Size by money involved
+            })
+            added_nodes.add(n)
+
+        # 1. Add ALL Flagged Communities
+        for comm in flagged_communities:
+             for node in comm['nodes']:
+                 add_vis_node(node)
+                 
+        # 2. Add Edges for these
+        sub = G.subgraph(added_nodes)
+        for u, v, d in sub.edges(data=True):
+            vis_edges.append({"from": u, "to": v, "value": d.get('weight', 1)})
+            
+        return {
+            "status": "Audit Complete",
+            "flagged_rings": len(flagged_communities),
+            "communities": flagged_communities,
+            "graph_data": {"nodes": vis_nodes, "edges": vis_edges}
+        }
+
     except Exception as e:
-        print(f"CRITICAL ERROR: {e}")
         import traceback
         traceback.print_exc()
-        # Return a valid JSON error that frontend can read
-        return JSONResponse(status_code=500, content={"detail": str(e), "total_transactions": 0})
+        raise HTTPException(status_code=500, detail=str(e))
 
 if __name__ == "__main__":
     uvicorn.run("app:app", host="0.0.0.0", port=8000, reload=True)
